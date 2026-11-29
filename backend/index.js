@@ -1,6 +1,6 @@
-const FREE_MONTHLY_SCAN_LIMIT = 5;
+const FREE_TOTAL_SCAN_LIMIT = 3;
 const PRO_MONTHLY_SCAN_LIMIT = 40;
-const MONTHLY_QUOTA_TTL_SECONDS = 3024000; // 35 days
+const PRO_QUOTA_TTL_SECONDS = 3024000; // 35 days for PRO monthly usage keys
 const MIN_IMAGE_BASE64_LEN = 1000;
 const MAX_IMAGE_BASE64_LEN = 8000000; // ~6MB
 
@@ -65,7 +65,6 @@ function isProSubscriptionActive(data) {
 }
 
 async function evaluatePhoneQuota(env, normalizedPhone) {
-  const month = getCurrentMonthKey();
   let subRecord = null;
   let isActivePro = false;
 
@@ -80,17 +79,31 @@ async function evaluatePhoneQuota(env, normalizedPhone) {
   }
 
   const plan = isActivePro ? 'PRO' : 'FREE';
-  const limit = isActivePro ? PRO_MONTHLY_SCAN_LIMIT : FREE_MONTHLY_SCAN_LIMIT;
-  const usageKey = `used:${normalizedPhone}:${month}`;
-  let used = 0;
 
-  if (env.SCAN_QUOTAS && normalizedPhone) {
-    const rawUsed = await env.SCAN_QUOTAS.get(usageKey);
-    used = parseUsageCount(rawUsed);
+  if (isActivePro) {
+    // PRO: monthly quota with month key and TTL
+    const month = getCurrentMonthKey();
+    const limit = PRO_MONTHLY_SCAN_LIMIT;
+    const usageKey = `used:${normalizedPhone}:${month}`;
+    let used = 0;
+    if (env.SCAN_QUOTAS && normalizedPhone) {
+      const rawUsed = await env.SCAN_QUOTAS.get(usageKey);
+      used = parseUsageCount(rawUsed);
+    }
+    const remaining = Math.max(0, limit - used);
+    return { phone: normalizedPhone, plan, limit, used, remaining, month, usageKey, subRecord };
+  } else {
+    // FREE: total quota (no month, no expiry/TTL)
+    const limit = FREE_TOTAL_SCAN_LIMIT;
+    const usageKey = `free_phone:${normalizedPhone}`;
+    let used = 0;
+    if (env.SCAN_QUOTAS && normalizedPhone) {
+      const rawUsed = await env.SCAN_QUOTAS.get(usageKey);
+      used = parseUsageCount(rawUsed);
+    }
+    const remaining = Math.max(0, limit - used);
+    return { phone: normalizedPhone, plan, limit, used, remaining, month: null, usageKey, subRecord };
   }
-
-  const remaining = Math.max(0, limit - used);
-  return { phone: normalizedPhone, plan, limit, used, remaining, month, usageKey, subRecord };
 }
 
 function pickField(payload, candidates) {
@@ -392,8 +405,7 @@ export default {
 
     let isPro = false;
     let isVip = false;
-    let maxAllowedScans = FREE_MONTHLY_SCAN_LIMIT;
-    const quotaTtl = MONTHLY_QUOTA_TTL_SECONDS;
+    let maxAllowedScans = FREE_TOTAL_SCAN_LIMIT;
     let phoneQuota = null;
 
     // 1. בדיקת VIP מיידית (לפי מזהה מכשיר או מספר טלפון)
@@ -463,26 +475,22 @@ export default {
       }
     }
 
-    // 4. אכיפת מכסת חינם (5 בחודש לפי טלפון, מכשיר ו-IP למניעת עקיפה)
-    const freeDevKey = hasValidDeviceId ? `free_dev:${deviceId}:monthly` : '';
-    const freeIpKey = clientIP !== 'unknown' ? `free_ip:${clientIP}:monthly` : '';
-    let devScanCount = 0;
-    let ipScanCount = 0;
-
+    // 4. אכיפת מכסת חינם (3 סה״כ לפי טלפון או מזהה מכשיר, ללא איפוס חודשי)
     if (!isVip && !isPro && env.SCAN_QUOTAS) {
-      if (freeDevKey) {
-        try { devScanCount = JSON.parse(await env.SCAN_QUOTAS.get(freeDevKey) || '{}').count || 0; } catch {}
-      }
-      if (freeIpKey) {
-        try { ipScanCount = JSON.parse(await env.SCAN_QUOTAS.get(freeIpKey) || '{}').count || 0; } catch {}
+      const freeKey = suppliedPhone.length >= 9
+        ? `free_phone:${suppliedPhone}`
+        : (hasValidDeviceId ? `free_dev:${deviceId}` : null);
+
+      let freeUsed = 0;
+      if (freeKey) {
+        try { freeUsed = parseUsageCount(await env.SCAN_QUOTAS.get(freeKey)); } catch {}
       }
 
-      const phoneFreeExceeded = phoneQuota && phoneQuota.remaining <= 0;
-      if (phoneFreeExceeded || devScanCount >= FREE_MONTHLY_SCAN_LIMIT || ipScanCount >= FREE_MONTHLY_SCAN_LIMIT * 2) {
+      if (freeUsed >= FREE_TOTAL_SCAN_LIMIT) {
         return buildResponse({
-          alert_title: `⛔ הגעת למכסת ${FREE_MONTHLY_SCAN_LIMIT} הבדיקות החינמיות`,
-          headline: 'נגמרו הבדיקות החינמיות לחודש',
-          simple_explanation: `הגעת למכסת ${FREE_MONTHLY_SCAN_LIMIT} הבדיקות החינמיות החודשית. לשדרוג למנוי PRO (עד 40 בדיקות בחודש) היכנס לאתר.`
+          alert_title: `⛔ הגעת למכסת ${FREE_TOTAL_SCAN_LIMIT} הבדיקות החינמיות`,
+          headline: 'נגמרו הבדיקות החינמיות',
+          simple_explanation: `ניצלת את כל ${FREE_TOTAL_SCAN_LIMIT} הבדיקות החינמיות המשויכות למספר הטלפון או המזהה שלך. לשדרוג למנוי PRO (עד 40 בדיקות בחודש) היכנס לאתר.`
         }, 429);
       }
     }
@@ -648,20 +656,23 @@ Writing rules (Hebrew only):
         ? `${baseExplanation} (הערכה אוטומטית בלבד — תמיד הפעל שיקול דעת).`
         : baseExplanation;
 
-      // עדכון מונה השימוש החודשי לפי טלפון (PRO ו-FREE) ומוני החינם (Device + IP)
+      // עדכון מונה השימוש: PRO חודשי עם TTL, FREE סה״כ לפי טלפון או מזהה מכשיר ללא תפוגה
       if (!isVip && env.SCAN_QUOTAS) {
-        if (phoneQuota?.usageKey) {
+        if (phoneQuota?.usageKey && phoneQuota.plan === 'PRO') {
           try {
-            await env.SCAN_QUOTAS.put(phoneQuota.usageKey, String(phoneQuota.used + 1), { expirationTtl: quotaTtl });
+            await env.SCAN_QUOTAS.put(phoneQuota.usageKey, String(phoneQuota.used + 1), { expirationTtl: PRO_QUOTA_TTL_SECONDS });
           } catch {}
         }
-        if (!isPro) {
-          if (freeDevKey) {
-            try { await env.SCAN_QUOTAS.put(freeDevKey, JSON.stringify({ count: devScanCount + 1 }), { expirationTtl: quotaTtl }); } catch {}
-          }
-          if (freeIpKey) {
-            try { await env.SCAN_QUOTAS.put(freeIpKey, JSON.stringify({ count: ipScanCount + 1 }), { expirationTtl: quotaTtl }); } catch {}
-          }
+        if (!isPro && suppliedPhone.length >= 9) {
+          try {
+            await env.SCAN_QUOTAS.put(`free_phone:${suppliedPhone}`, String((phoneQuota?.used || 0) + 1));
+          } catch {}
+        } else if (!isPro && hasValidDeviceId) {
+          try {
+            const raw = await env.SCAN_QUOTAS.get(`free_dev:${deviceId}`);
+            const prev = parseUsageCount(raw);
+            await env.SCAN_QUOTAS.put(`free_dev:${deviceId}`, String(prev + 1));
+          } catch {}
         }
       }
 
