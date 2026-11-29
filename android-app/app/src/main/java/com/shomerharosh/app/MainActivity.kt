@@ -146,7 +146,7 @@ class MainActivity : Activity() {
         btnOn.setOnClickListener {
             prefs.edit().putBoolean(FloatingHeadService.PREF_FLOATING_BTN_ENABLED, true).apply()
             setToggleVisuals(true)
-            activateFloatingButtonAndMinimize()
+            startFloatingService()
         }
         btnOff.setOnClickListener {
             prefs.edit().putBoolean(FloatingHeadService.PREF_FLOATING_BTN_ENABLED, false).apply()
@@ -198,9 +198,9 @@ class MainActivity : Activity() {
                                 val limit = json.optInt("limit", json.optInt("scan_limit", 0))
                                 val rem = if (remaining >= 0) remaining else maxOf(0, limit - json.optInt("used", 0))
                                 if (plan.equals("PRO", ignoreCase = true) || json.optBoolean("is_pro", false)) {
-                                    "מסלול PRO פעיל — נותרו $rem מתוך $limit סריקות החודש."
+                                    "מסלול PRO פעיל — נותרו $rem מתוך $limit סריקות בסך הכל."
                                 } else {
-                                    "מסלול חינמי — נותרו $rem מתוך $limit סריקות החודש."
+                                    "מסלול חינמי — נותרו $rem מתוך $limit סריקות בסך הכל."
                                 }
                             } catch (e: Exception) {
                                 "לא ניתן לקרוא את סטטוס המנוי מהשרת."
@@ -309,6 +309,21 @@ class MainActivity : Activity() {
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
+    private fun startFloatingService() {
+        val svc = Intent(this, FloatingHeadService::class.java)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc)
+            } else {
+                startService(svc)
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "לא ניתן להפעיל את השירות. ודא שהרשאות ניתנו.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "כפתור שומר הראש פעיל!", Toast.LENGTH_SHORT).show()
+    }
+
     private fun activateFloatingButtonAndMinimize() {
         val prefs = getSharedPreferences("shomer_prefs", Context.MODE_PRIVATE)
         val phone = (prefs.getString("user_phone", "") ?: "").trim()
@@ -328,7 +343,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "לא ניתן להפעיל את השירות. ודא שהרשאות ניתנו.", Toast.LENGTH_LONG).show()
             return
         }
-        Toast.makeText(this, "כפתור שומר הראש פעיל! יופיע בוואטסאפ ובאפליקציות הודעות.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "כפתור שומר הראש פעיל!", Toast.LENGTH_SHORT).show()
         moveTaskToBack(true)
     }
 

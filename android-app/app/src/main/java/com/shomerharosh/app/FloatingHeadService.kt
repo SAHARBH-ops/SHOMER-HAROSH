@@ -45,50 +45,10 @@ class FloatingHeadService : Service() {
     private var isDestroyed = false
     private var isFloatingButtonEnabled = true
 
-    // Floating button mode: "always" | "messaging" | "off"
-    @Volatile private var floatingBtnMode: String = "messaging"
-
-    // Tracks the last known foreground package so we can decide visibility
-    // Written by ScreenCaptureAccessibilityService via notifyForegroundPackage()
-    @Volatile private var currentForegroundPackage: String = ""
-
     companion object {
-        /** Packages for which the floating button should be visible */
-        val MESSAGING_PACKAGES: Set<String> = setOf(
-            "com.whatsapp",
-            "com.whatsapp.w4b",               // WhatsApp Business
-            "com.google.android.apps.messaging", // Google Messages
-            "com.samsung.android.messaging",   // Samsung Messages
-            "com.android.mms",                 // AOSP MMS/SMS
-            "com.android.messaging",           // AOSP default messenger
-            "org.telegram.messenger",          // Telegram
-            "org.telegram.messenger.web",
-            "com.viber.voip",                  // Viber
-            "com.facebook.orca",               // Messenger
-            "com.facebook.mlite",
-            "com.instagram.android",           // Instagram DMs
-            "com.snapchat.android",
-            "com.discord"
-        )
-
         const val ACTION_DISABLE_OVERLAY = "com.shomerharosh.app.ACTION_DISABLE_OVERLAY"
-        const val EXTRA_FLOATING_BTN_MODE = "extra_floating_btn_mode"
-
-        /** Packages that must never replace the current foreground package (IMEs, system UI, dialogs). */
-        val TRANSIENT_PACKAGES: Set<String> = setOf(
-            "com.google.android.inputmethod.latin",
-            "com.android.inputmethod.latin",
-            "com.samsung.android.honeyboard",
-            "com.sec.android.inputmethod",
-            "com.touchtype.swiftkey",
-            "com.swiftkey.swiftkeyconfigurator",
-            "com.google.android.gms",
-            "com.android.systemui",
-            "com.android.settings"
-        )
 
         const val PREF_FLOATING_BTN_ENABLED = "floating_btn_enabled"
-        const val PREF_FLOATING_BTN_MODE = "floating_btn_mode"
 
         /** Called by ScreenCaptureAccessibilityService on each window change. */
         @Volatile var instance: FloatingHeadService? = null
@@ -110,7 +70,6 @@ class FloatingHeadService : Service() {
         ensureNetworkExecutor()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         isFloatingButtonEnabled = readEnabledPref()
-        floatingBtnMode = readModePref()
         startForegroundNotification()
         registerScreenReceiver()
     }
@@ -126,14 +85,6 @@ class FloatingHeadService : Service() {
         isDestroyed = false
         ensureNetworkExecutor()
         isFloatingButtonEnabled = readEnabledPref()
-        floatingBtnMode = readModePref()
-        intent?.let {
-            val modeExtra = it.getStringExtra(EXTRA_FLOATING_BTN_MODE)
-            if (modeExtra?.isNotBlank() == true) {
-                floatingBtnMode = modeExtra
-                isFloatingButtonEnabled = modeExtra != "off"
-            }
-        }
         startForegroundNotification()
         registerScreenReceiver()          // idempotent
         evaluateAndUpdateButtonVisibility()
@@ -156,34 +107,13 @@ class FloatingHeadService : Service() {
 
     /**
      * Called (from any thread) by [ScreenCaptureAccessibilityService] whenever the
-     * foreground window/package changes.  We always dispatch to main thread.
+     * foreground window/package changes.  No longer filters visibility by package;
+     * the floating button shows whenever enabled and overlay permission is granted.
      */
     fun onForegroundPackageChanged(pkg: String) {
-        // Ignore blank/empty packages — they don't represent a real app switch
-        // and must not clear the known messaging-app state.
-        if (pkg.isBlank()) return
-        // Ignore IMEs, system UI, dialogs — they don't change the foreground app context.
-        if (TRANSIENT_PACKAGES.contains(pkg)) return
-        if (pkg == currentForegroundPackage) return
-        currentForegroundPackage = pkg
-        handler.post { evaluateAndUpdateButtonVisibility() }
+        // Kept for API compatibility with ScreenCaptureAccessibilityService.notifyForegroundPackage()
+        // Visibility is controlled solely by isFloatingButtonEnabled + overlay permission.
     }
-
-    /**
-     * Legacy — kept for compatibility. Use PREF_FLOATING_BTN_ENABLED instead.
-     */
-    fun setFloatingBtnMode(mode: String) {
-        isFloatingButtonEnabled = mode != "off"
-        handler.post { evaluateAndUpdateButtonVisibility() }
-    }
-
-    /**
-     * Returns true if [pkg] belongs to a known messaging app, including sub-processes
-     * and auxiliary windows whose package name starts with a known messaging package
-     * (e.g. com.whatsapp:push still matches com.whatsapp).
-     */
-    private fun isMessagingPackage(pkg: String): Boolean =
-        MESSAGING_PACKAGES.any { pkg.startsWith(it) }
 
     /**
      * Show/hide the floating button based on:
@@ -601,12 +531,4 @@ class FloatingHeadService : Service() {
     private fun saveEnabledPref(enabled: Boolean) =
         getSharedPreferences("shomer_prefs", Context.MODE_PRIVATE)
             .edit().putBoolean(PREF_FLOATING_BTN_ENABLED, enabled).apply()
-
-    private fun readModePref(): String =
-        getSharedPreferences("shomer_prefs", Context.MODE_PRIVATE)
-            .getString(PREF_FLOATING_BTN_MODE, "messaging") ?: "messaging"
-
-    private fun saveModePref(mode: String) =
-        getSharedPreferences("shomer_prefs", Context.MODE_PRIVATE)
-            .edit().putString(PREF_FLOATING_BTN_MODE, mode).apply()
 }
