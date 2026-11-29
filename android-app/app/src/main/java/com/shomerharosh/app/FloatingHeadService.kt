@@ -170,11 +170,9 @@ class FloatingHeadService : Service() {
     }
 
     /**
-     * Set floating button mode from MainActivity and re-evaluate visibility.
+     * Legacy — kept for compatibility. Use PREF_FLOATING_BTN_ENABLED instead.
      */
     fun setFloatingBtnMode(mode: String) {
-        floatingBtnMode = mode
-        saveModePref(mode)
         isFloatingButtonEnabled = mode != "off"
         handler.post { evaluateAndUpdateButtonVisibility() }
     }
@@ -189,9 +187,8 @@ class FloatingHeadService : Service() {
 
     /**
      * Show/hide the floating button based on:
-     *  1. User mode pref (floatingBtnMode: always / messaging / off)
+     *  1. User toggle (isFloatingButtonEnabled: true = show, false = hide)
      *  2. SYSTEM_ALERT_WINDOW permission still granted
-     *  3. Foreground app is in MESSAGING_PACKAGES (only in "messaging" mode)
      */
     private fun evaluateAndUpdateButtonVisibility() {
         if (isDestroyed) return
@@ -199,11 +196,7 @@ class FloatingHeadService : Service() {
         val permOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                 Settings.canDrawOverlays(this)
 
-        val shouldShow = when (floatingBtnMode) {
-            "off" -> false
-            "always" -> isFloatingButtonEnabled && permOk
-            else -> isFloatingButtonEnabled && permOk && isMessagingPackage(currentForegroundPackage)
-        }
+        val shouldShow = isFloatingButtonEnabled && permOk
 
         if (shouldShow) {
             showFloatingButtonIfNeeded()

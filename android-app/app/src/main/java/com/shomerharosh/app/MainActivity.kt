@@ -105,78 +105,59 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
 
-        // ── Floating button mode ────────────────────────────────────────────
-        val modeLabel = TextView(this).apply {
-            text = "3. מצב כפתור צף:"
+        // ── Floating button ON/OFF toggle ─────────────────────────────────────
+        val toggleLabel = TextView(this).apply {
+            text = "3. כפתור מגן צף:"
             textSize = 17f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#0F172A"))
             gravity = Gravity.START
         }
 
-        val modeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val toggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
         }
 
-        val currentMode = prefs.getString(FloatingHeadService.PREF_FLOATING_BTN_MODE, "messaging") ?: "messaging"
-        var selectedModeButton: Button? = null
+        val btnOn = makeButton("פעיל — ON", "#16A34A", density)
+        val btnOff = makeButton("כבוי — OFF", "#EF4444", density)
+        btnOn.setTextSize(15f)
+        btnOff.setTextSize(15f)
 
-        fun makeModeButton(mode: String, label: String): Button {
-            return Button(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                textSize = 15f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(
-                    (12 * density).toInt(), (10 * density).toInt(),
-                    (12 * density).toInt(), (10 * density).toInt()
-                )
-                val selected = mode == currentMode
-                background = GradientDrawable().apply {
-                    cornerRadius = 10 * density
-                    setColor(if (selected) Color.parseColor("#1D4ED8") else Color.parseColor("#CBD5E1"))
-                }
-                setOnClickListener {
-                    prefs.edit().putString(FloatingHeadService.PREF_FLOATING_BTN_MODE, mode).apply()
-                    selectedModeButton?.let { b ->
-                        b.background = GradientDrawable().apply {
-                            cornerRadius = 10 * density
-                            setColor(Color.parseColor("#CBD5E1"))
-                        }
-                    }
-                    background = GradientDrawable().apply {
-                        cornerRadius = 10 * density
-                        setColor(Color.parseColor("#1D4ED8"))
-                    }
-                    selectedModeButton = this
-                    tipText.text = when (mode) {
-                        "always" -> "💡 הכפתור הצף תמיד גלוי, בכל האפליקציות."
-                        "off" -> "💡 הכפתור הצף כבוי והוסר מהמסך."
-                        else -> "💡 הכפתור יופיע רק בתוך ווטסאפ, הודעות, טלגרם ודומות."
-                    }
-                    if (mode == "off") {
-                        sendDisableCommand()
-                    } else {
-                        activateFloatingButtonAndMinimize()
-                    }
-                }
+        val currentEnabled = prefs.getBoolean(FloatingHeadService.PREF_FLOATING_BTN_ENABLED, true)
+
+        fun setToggleVisuals(enabled: Boolean) {
+            btnOn.background = GradientDrawable().apply {
+                cornerRadius = 10 * density
+                setColor(if (enabled) Color.parseColor("#16A34A") else Color.parseColor("#CBD5E1"))
+            }
+            btnOff.background = GradientDrawable().apply {
+                cornerRadius = 10 * density
+                setColor(if (!enabled) Color.parseColor("#EF4444") else Color.parseColor("#CBD5E1"))
+            }
+            tipText.text = if (enabled) {
+                "💡 הכפתור הצף גלוי מעל האפליקציות. הקש כדי לסרוק מסך."
+            } else {
+                "💡 הכפתור הצף כבוי והוסר מהמסך."
             }
         }
 
-        val btnAlways = makeModeButton("always", "תמיד דולק")
-        val btnMessaging = makeModeButton("messaging", "רק בוואטסאפ ובהודעות")
-        val btnOff = makeModeButton("off", "כבוי")
-
-        selectedModeButton = when (currentMode) {
-            "always" -> btnAlways
-            "off" -> btnOff
-            else -> btnMessaging
+        btnOn.setOnClickListener {
+            prefs.edit().putBoolean(FloatingHeadService.PREF_FLOATING_BTN_ENABLED, true).apply()
+            setToggleVisuals(true)
+            activateFloatingButtonAndMinimize()
+        }
+        btnOff.setOnClickListener {
+            prefs.edit().putBoolean(FloatingHeadService.PREF_FLOATING_BTN_ENABLED, false).apply()
+            setToggleVisuals(false)
+            sendDisableCommand()
         }
 
-        modeRow.addView(btnAlways)
-        modeRow.addView(btnMessaging)
-        modeRow.addView(btnOff)
+        setToggleVisuals(currentEnabled)
+
+        toggleRow.addView(btnOn)
+        toggleRow.addView(btnOff)
 
         val upgradeBtn = makeButton("שדרג ל-PRO — לחץ כאן", "#7C3AED", density).apply {
             setOnClickListener {
@@ -249,8 +230,8 @@ class MainActivity : Activity() {
         layout.addView(space(22, density))
         layout.addView(startBtn)
         layout.addView(space(22, density))
-        layout.addView(modeLabel)
-        layout.addView(modeRow)
+        layout.addView(toggleLabel)
+        layout.addView(toggleRow)
         layout.addView(tipText)
         layout.addView(space(22, density))
         layout.addView(upgradeBtn)
@@ -336,9 +317,7 @@ class MainActivity : Activity() {
         }
         prefs.edit().putBoolean(FloatingHeadService.PREF_FLOATING_BTN_ENABLED, true).apply()
 
-        val svc = Intent(this, FloatingHeadService::class.java).apply {
-            putExtra(FloatingHeadService.EXTRA_FLOATING_BTN_MODE, prefs.getString(FloatingHeadService.PREF_FLOATING_BTN_MODE, "messaging") ?: "messaging")
-        }
+        val svc = Intent(this, FloatingHeadService::class.java)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(svc)
