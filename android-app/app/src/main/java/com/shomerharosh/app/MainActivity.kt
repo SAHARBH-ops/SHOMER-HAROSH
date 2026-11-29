@@ -98,7 +98,7 @@ class MainActivity : Activity() {
         // ── Tip text ──────────────────────────────────────────────────────────
         val tipText = TextView(this).apply {
             text = "💡 הגדרה חד-פעמית: מאשרים הצגה מעל אפליקציות והפעלה בנגישות.\n" +
-                    "הכפתור יופיע רק בתוך אפליקציות ווטסאפ, הודעות, טלגרם ודומות."
+                    "חינם: 3 סריקות בסך הכל למשתמש, לאחר מכן נדרש מנוי PRO."
             textSize = 15f
             setTextColor(Color.parseColor("#475569"))
             setPadding(0, (18 * density).toInt(), 0, 0)
@@ -137,7 +137,7 @@ class MainActivity : Activity() {
                 setColor(if (!enabled) Color.parseColor("#EF4444") else Color.parseColor("#CBD5E1"))
             }
             tipText.text = if (enabled) {
-                "💡 הכפתור הצף גלוי מעל האפליקציות. הקש כדי לסרוק מסך."
+                "💡 הכפתור הצף גלוי מעל האפליקציות. הקש כדי לסרוק מסך. חינם: 3 סריקות בסך הכל למשתמש, לאחר מכן נדרש מנוי PRO."
             } else {
                 "💡 הכפתור הצף כבוי והוסר מהמסך."
             }
